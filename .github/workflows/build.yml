@@ -89,7 +89,7 @@ jobs:
             Invoke-ps2exe -inputFile "$out\CyberDashboardMailer.ps1" -outputFile "$dst\CyberDashboardMailer.exe" -iconFile $icon `
               -title "$($m.productName) Mailer ($($m.edition) edition)" -product $m.productName -company $m.company -copyright $m.copyright `
               -description 'Email selected articles to your groups' -version $ver -STA -noConsole -noOutput -noError -DPIAware
-            Copy-Item README.md, SECURITY.md, LICENSE, "$out\edition.json" $dst
+            Copy-Item README.md, SECURITY.md, LICENSE, NOTICE, "$out\edition.json" $dst
           }
           Get-ChildItem dist\editions -Recurse -File | Select-Object FullName, Length | Format-Table -AutoSize
 
