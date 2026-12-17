@@ -154,4 +154,4 @@ identify the public sources the dashboard reads.
 
 ## License
 
-[MIT](LICENSE) © 2026 EMN Security LLC
+[MIT](LICENSE) © 2026 EMN Security LLC. See [NOTICE](NOTICE) for the trademark and font notes.
