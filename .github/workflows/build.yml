@@ -1,0 +1,261 @@
+name: Build Windows app
+
+on:
+  push:
+    branches: [main]
+    tags: ['v*']
+  pull_request:
+  workflow_dispatch:
+
+# Least privilege: read-only unless a job asks for more
+permissions:
+  contents: read
+
+# Don't let overlapping runs race each other
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: false
+
+# Third-party code is pinned to exact commits / versions (supply-chain safety);
+# Dependabot proposes updates as reviewable pull requests.
+
+jobs:
+  build:
+    runs-on: windows-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Static analysis (PSScriptAnalyzer)
+        shell: powershell
+        run: |
+          Install-Module PSScriptAnalyzer -RequiredVersion 1.24.0 -Repository PSGallery -Scope CurrentUser -Force
+          # All rules at every severity, minus the documented exclusions in PSScriptAnalyzerSettings.psd1
+          $issues = Get-ChildItem powershell, build, tests -Filter *.ps1 |
+            ForEach-Object { Invoke-ScriptAnalyzer -Path $_.FullName -Settings ./PSScriptAnalyzerSettings.psd1 }
+          $issues | Format-Table -AutoSize
+          if ($issues) { throw "PSScriptAnalyzer reported errors" }
+
+      - name: Live test on Windows PowerShell 5.1
+        shell: powershell
+        run: |
+          $env:LOCALAPPDATA = "$env:RUNNER_TEMP\ctd-test"
+          powershell -NoProfile -ExecutionPolicy Bypass -File powershell/CyberDashboard.ps1 -NoOpen
+          if (-not (Test-Path "$env:LOCALAPPDATA\CyberThreatDashboard\dashboard.html")) { throw "Dashboard page was not created" }
+          if (-not (Test-Path "$env:LOCALAPPDATA\CyberThreatDashboard\data.json")) { throw "Dashboard data was not saved" }
+
+      - name: Mailer self-test on Windows PowerShell 5.1 (local test mail server)
+        shell: powershell
+        timeout-minutes: 5
+        run: |
+          $env:LOCALAPPDATA = "$env:RUNNER_TEMP\ctd-test"     # data saved by the live test above
+          $inbox = "$env:RUNNER_TEMP\mail-script"
+          $sink = Start-Process python -ArgumentList @('tests/smtp_sink.py', "`"$inbox`"", '--port', '2525') -PassThru -WindowStyle Hidden
+          Start-Sleep -Seconds 3
+          try {
+            powershell -NoProfile -ExecutionPolicy Bypass -STA -File powershell/CyberDashboardMailer.ps1 -SelfTest -TestSmtpPort 2525 -TestLogo assets/icon-256.png
+            $code = $LASTEXITCODE
+            Get-Content "$env:LOCALAPPDATA\CyberThreatDashboard\mailer-selftest.txt"
+            if ($code -ne 0) { throw "Mailer self-test failed (exit $code)" }
+            $eml = @(Get-ChildItem $inbox -Filter *.eml)
+            if ($eml.Count -ne 1) { throw "Expected 1 email at the test server, got $($eml.Count)" }
+            if (-not (Select-String -Path $eml[0].FullName -Pattern 'Content-ID:\s*<brandlogo>' -Quiet)) { throw 'Embedded logo missing from the email' }
+          } finally { Stop-Process -Id $sink.Id -Force -ErrorAction SilentlyContinue }
+
+      - name: Build every edition in brands/
+        shell: powershell
+        run: |
+          Install-Module ps2exe -RequiredVersion 1.0.18 -Repository PSGallery -Scope CurrentUser -Force
+          # File version comes from the release tag (v1.2.3 -> 1.2.3.0); untagged builds are 0.0.0.0
+          $ver = '0.0.0.0'
+          if ($env:GITHUB_REF_TYPE -eq 'tag' -and $env:GITHUB_REF_NAME -match '^v(\d+)\.(\d+)\.(\d+)$') {
+            $ver = "$($Matches[1]).$($Matches[2]).$($Matches[3]).0"
+          }
+          Write-Host "Building version $ver"
+          foreach ($b in Get-ChildItem brands -Directory) {
+            $out = "build-out\$($b.Name)"
+            & .\build\Build-Edition.ps1 -BrandDir $b.FullName -OutDir $out
+            $m = [IO.File]::ReadAllText((Resolve-Path "$out\edition.json"), [Text.Encoding]::UTF8) | ConvertFrom-Json
+            $dst = "dist\editions\$($m.packageName)"
+            New-Item -ItemType Directory $dst -Force | Out-Null
+            $icon = 'assets/icon.ico'; if ($m.iconFile) { $icon = "$out\$($m.iconFile)" }   # edition's own app icon
+            # Windowless (GUI-type) programs: no console window ever, including background updates.
+            # Company and copyright are stamped into each program's file properties.
+            Invoke-ps2exe -inputFile "$out\CyberDashboard.ps1" -outputFile "$dst\CyberThreatDashboard.exe" -iconFile $icon `
+              -title "$($m.productName) ($($m.edition) edition)" -product $m.productName -company $m.company -copyright $m.copyright `
+              -description 'Cybersecurity news, breaches and vulnerabilities dashboard' -version $ver -STA -noConsole -noOutput -noError -DPIAware
+            Invoke-ps2exe -inputFile "$out\CyberDashboardMailer.ps1" -outputFile "$dst\CyberDashboardMailer.exe" -iconFile $icon `
+              -title "$($m.productName) Mailer ($($m.edition) edition)" -product $m.productName -company $m.company -copyright $m.copyright `
+              -description 'Email selected articles to your groups' -version $ver -STA -noConsole -noOutput -noError -DPIAware
+            Copy-Item README.md, SECURITY.md, LICENSE, "$out\edition.json" $dst
+          }
+          Get-ChildItem dist\editions -Recurse -File | Select-Object FullName, Length | Format-Table -AutoSize
+
+      - name: Test the EMN Security edition
+        shell: powershell
+        timeout-minutes: 10
+        run: ./tests/Test-Edition.ps1 -Dir dist/editions/CyberThreatDashboard-EMNSecurity -SmtpPort 2532
+
+      - name: All editions side by side on one PC (separate data and updates)
+        shell: powershell
+        timeout-minutes: 8
+        run: |
+          $env:LOCALAPPDATA = "$env:RUNNER_TEMP\ctd-side-by-side"
+          $env:CTD_TEST_NO_BROWSER = '1'
+          $eds = Get-ChildItem dist\editions -Directory | ForEach-Object {
+            [pscustomobject]@{ Dir = $_.FullName; Meta = ([IO.File]::ReadAllText("$($_.FullName)\edition.json", [Text.Encoding]::UTF8) | ConvertFrom-Json) }
+          }
+          foreach ($e in $eds) { $p = Start-Process -FilePath "$($e.Dir)\CyberThreatDashboard.exe" -PassThru -Wait; if ($p.ExitCode -ne 0) { throw "$($e.Meta.edition) failed to open" } }
+          foreach ($e in $eds) {
+            $t = Get-ScheduledTask -TaskName $e.Meta.taskName -ErrorAction SilentlyContinue
+            if (-not $t) { throw "$($e.Meta.edition): automatic updates not on" }
+            $expected = "$env:LOCALAPPDATA\$($e.Meta.dataFolder)\app\CyberThreatDashboard.exe"
+            if ($t.Actions[0].Execute -ne $expected) { throw "$($e.Meta.edition): task points at $($t.Actions[0].Execute)" }
+            if ((Get-FileHash $expected).Hash -ne (Get-FileHash "$($e.Dir)\CyberThreatDashboard.exe").Hash) { throw "$($e.Meta.edition): background copy is the wrong edition" }
+            "$($e.Meta.edition): own task '$($e.Meta.taskName)', own folder '$($e.Meta.dataFolder)'"
+          }
+          foreach ($e in $eds) { Start-Process -FilePath "$($e.Dir)\CyberThreatDashboard.exe" -ArgumentList '-Unschedule', '-NoOpen' -Wait }
+          'All editions run side by side without interfering.'
+
+      - name: Checksums
+        shell: powershell
+        run: |
+          foreach ($d in Get-ChildItem dist\editions -Directory) {
+            Remove-Item "$($d.FullName)\edition.json"
+            Get-ChildItem $d.FullName -File | Get-FileHash -Algorithm SHA256 |
+              ForEach-Object { "{0}  {1}" -f $_.Hash.ToLower(), (Split-Path $_.Path -Leaf) } |
+              Set-Content "$($d.FullName)\SHA256SUMS.txt" -Encoding ascii
+            "== $($d.Name)"; Get-Content "$($d.FullName)\SHA256SUMS.txt"
+          }
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: editions
+          path: dist/editions/
+          retention-days: 30
+
+      # The dashboard's browser window must use the program's own icon in the taskbar (not the
+      # browser's stretched page icon). Diagnostic for now: never blocks a build.
+      - name: Dashboard window identity (taskbar icon)
+        shell: powershell
+        timeout-minutes: 15
+        continue-on-error: true
+        run: |
+          ./tests/Test-WindowIdentity.ps1 -Dir dist/editions/CyberThreatDashboard-EMNSecurity -MetaFile build-out/emnsecurity/edition.json
+          foreach ($f in Get-ChildItem screenshots -Filter 'taskbar-*.png') {
+            $b64 = [Convert]::ToBase64String([IO.File]::ReadAllBytes($f.FullName))
+            "SHOT-BEGIN $($f.Name)"
+            for ($i = 0; $i -lt $b64.Length; $i += 1000) { 'SHOT:' + $b64.Substring($i, [Math]::Min(1000, $b64.Length - $i)) }
+            "SHOT-END $($f.Name)"
+          }
+
+      # Pictures of the Mailer for documentation (EMN Security edition, fictional
+      # sample data, example.com settings). Never blocks a build or a release.
+      - name: Mailer screenshots (EMN Security edition, sample data)
+        shell: powershell
+        timeout-minutes: 5
+        continue-on-error: true
+        run: |
+          try { Set-DisplayResolution -Width 1600 -Height 1000 -Force -ErrorAction Stop } catch { "Display resolution unchanged: $($_.Exception.Message)" }
+          Set-TimeZone -Id 'Eastern Standard Time'
+          powershell -NoProfile -ExecutionPolicy Bypass -STA -File tests/Capture-Mailer.ps1 `
+            -MailerScript build-out/emnsecurity/CyberDashboardMailer.ps1 -SampleData tests/sample-data.json `
+            -OutDir screenshots -IconFile brands/emnsecurity/icon.ico
+          if ($LASTEXITCODE -ne 0) { throw "Screenshot script failed (exit $LASTEXITCODE)" }
+          # Also print the pictures into the log (base64) for viewers that can't download artifacts
+          foreach ($f in Get-ChildItem screenshots -Filter *.png) {
+            $b64 = [Convert]::ToBase64String([IO.File]::ReadAllBytes($f.FullName))
+            "SHOT-BEGIN $($f.Name)"
+            for ($i = 0; $i -lt $b64.Length; $i += 1000) { 'SHOT:' + $b64.Substring($i, [Math]::Min(1000, $b64.Length - $i)) }
+            "SHOT-END $($f.Name)"
+          }
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: screenshots
+          path: screenshots/
+          retention-days: 14
+          if-no-files-found: ignore
+
+  sign:
+    # Code signing with Azure Artifact Signing. Runs for release tags once the
+    # repository variables are set (see README "Code signing"); skipped otherwise.
+    if: startsWith(github.ref, 'refs/tags/v') && vars.ARTIFACT_SIGNING_ACCOUNT != ''
+    needs: build
+    runs-on: windows-latest
+    timeout-minutes: 15
+    environment: release
+    permissions:
+      contents: read
+      id-token: write        # short-lived GitHub identity token for Azure; no stored secrets
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          dotnet-version: |
+            8.0.x
+            10.0.x
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: editions
+          path: dist/editions
+      - name: Sign and verify
+        shell: powershell
+        env:
+          AZURE_CLIENT_ID: ${{ vars.AZURE_CLIENT_ID }}
+          AZURE_TENANT_ID: ${{ vars.AZURE_TENANT_ID }}
+          ARTIFACT_SIGNING_ENDPOINT: ${{ vars.ARTIFACT_SIGNING_ENDPOINT }}
+          ARTIFACT_SIGNING_ACCOUNT: ${{ vars.ARTIFACT_SIGNING_ACCOUNT }}
+          ARTIFACT_SIGNING_PROFILE: ${{ vars.ARTIFACT_SIGNING_PROFILE }}
+        run: ./build/Sign-Editions.ps1 -Root dist/editions
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: editions-signed
+          path: dist/editions/
+          retention-days: 30
+
+  release:
+    # Runs for any v* tag: pushed with git, or created on GitHub's "Draft a new
+    # release" page. Attaches one zip per edition (signed when signing is set up).
+    if: always() && startsWith(github.ref, 'refs/tags/v') && needs.build.result == 'success' && needs.sign.result != 'failure' && needs.sign.result != 'cancelled'
+    needs: [build, sign]
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - if: needs.sign.result == 'success'
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: editions-signed
+          path: dist/editions
+      - if: needs.sign.result != 'success'
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: editions
+          path: dist/editions
+      - name: Package one zip per edition
+        run: |
+          set -euo pipefail
+          mkdir -p dist/release
+          for d in dist/editions/*/; do
+            name=$(basename "$d")
+            (cd "$d" && zip -q -r -X "../../release/$name.zip" .)
+          done
+          (cd dist/release && sha256sum *.zip > SHA256SUMS.txt && cat SHA256SUMS.txt)
+          echo "Signed: ${{ needs.sign.result == 'success' }}"
+      - name: Publish release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if gh release view "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" > /dev/null 2>&1; then
+            # Release was created on the web: attach the build to it
+            gh release upload "$GITHUB_REF_NAME" dist/release/* --repo "$GITHUB_REPOSITORY" --clobber
+          else
+            gh release create "$GITHUB_REF_NAME" dist/release/* --repo "$GITHUB_REPOSITORY" --title "$GITHUB_REF_NAME" --generate-notes
+          fi

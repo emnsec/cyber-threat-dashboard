@@ -1,0 +1,82 @@
+{
+  "edition": "EMN Security",
+  "packageName": "CyberThreatDashboard-EMNSecurity",
+  "productName": "Cyber Threat Dashboard",
+  "dataFolder": "EMNSecurityThreatDashboard",
+  "taskName": "EMNSecurityThreatDashboard",
+  "icon": "icon.ico",
+  "favicon": "favicon.ico",
+  "company": "EMN Security LLC",
+  "copyright": "© 2026 EMN Security LLC. MIT License.",
+  "credit": "Built by EMN Security",
+  "creditUrl": "https://emnsecurity.com",
+  "contact": "hello@emnsecurity.com",
+  "tagline": "Independent testing. Clear answers.",
+  "dashboard": {
+    "logo": "logo-on-dark.png",
+    "logoAlt": "EMN Security",
+    "logoHeight": 36,
+    "font": "'DM Sans', 'Segoe UI', system-ui, sans-serif",
+    "theme": {
+      "scheme": "dark",
+      "hpad": "16px 28px",
+      "hline": "1px",
+      "bg": "#080A09",
+      "panel": "#0F1210",
+      "panel2": "#161A17",
+      "line": "#2E302D",
+      "text": "#F3F2ED",
+      "text2": "#C9CEC9",
+      "muted": "#A9B0AC",
+      "accent": "#ACD4BA",
+      "accent2": "#2E302D",
+      "crit": "#FF7A85",
+      "high": "#F4B46A",
+      "med": "#E5D07A",
+      "low": "#ACD4BA",
+      "sevtext": "#080A09",
+      "new": "#ACD4BA",
+      "newtext": "#ACD4BA",
+      "headerbg": "#0F1210",
+      "headertext": "#F3F2ED",
+      "headermuted": "#A9B0AC",
+      "btnbg": "#ACD4BA",
+      "btntext": "#080A09",
+      "btnborder": "#ACD4BA",
+      "btnradius": "999px",
+      "cardradius": "16px",
+      "inputradius": "999px",
+      "lblcase": "uppercase",
+      "lblspacing": "1px"
+    },
+    "monoFont": "'DM Mono', Consolas, 'Courier New', monospace",
+    "fonts": [
+      {
+        "family": "DM Sans",
+        "weight": "100 1000",
+        "file": "fonts/DMSans-latin.woff"
+      },
+      {
+        "family": "DM Mono",
+        "weight": "400",
+        "file": "fonts/DMMono-latin.woff"
+      }
+    ]
+  },
+  "email": {
+    "logo": "logo-on-light.png",
+    "logoAlt": "EMN Security",
+    "font": "'DM Sans', 'Segoe UI', Arial, Helvetica, sans-serif",
+    "band": "#0F1210",
+    "bandText": "#F3F2ED",
+    "eyebrow": "#ACD4BA",
+    "stripe": "#ACD4BA",
+    "heading": "#2F6B4A",
+    "title": "#080A09",
+    "panel": "#F3F2ED",
+    "muted": "#4E5652",
+    "rule": "#E2E3DD",
+    "footerCredit": "Prepared with the Cyber Threat Dashboard by EMN Security",
+    "footerUrl": "https://emnsecurity.com"
+  }
+}

@@ -1,0 +1,16 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256">
+<defs>
+ <linearGradient id="t" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#16213B"/><stop offset="1" stop-color="#0A0F1E"/></linearGradient>
+ <linearGradient id="n" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#2EE6D6"/><stop offset="1" stop-color="#5B6CFF"/></linearGradient>
+ <linearGradient id="w" gradientUnits="userSpaceOnUse" x1="188" y1="90" x2="118" y2="64"><stop offset="0" stop-color="#2EE6D6" stop-opacity=".85"/><stop offset="1" stop-color="#2EE6D6" stop-opacity="0"/></linearGradient>
+</defs>
+<rect x="12" y="12" width="232" height="232" rx="58" fill="url(#t)"/>
+<g transform="translate(128 132) scale(.68) translate(-128 -129)">
+ <path d="M128 16 C154 30 186 38 214 40 C221 40 226 46 226 53 V116 C226 176 186 222 128 242 C70 222 30 176 30 116 V53 C30 46 35 40 42 40 C70 38 102 30 128 16 Z" fill="#2EE6D6" fill-opacity=".07" stroke="url(#n)" stroke-width="20" stroke-linejoin="round"/>
+ <circle cx="128" cy="140" r="78" fill="none" stroke="#2EE6D6" stroke-opacity=".28" stroke-width="8"/>
+ <path d="M128 140 L128 62 A78 78 0 0 1 187.8 89.9 Z" fill="url(#w)"/>
+ <line x1="128" y1="140" x2="187.8" y2="89.9" stroke="#2EE6D6" stroke-width="14" stroke-linecap="round"/>
+ <circle cx="128" cy="140" r="16" fill="#fff"/>
+ <circle cx="170" cy="170" r="15" fill="#FF5C7A"/>
+</g>
+</svg>

@@ -1,0 +1,6 @@
+dist/
+*.tmp
+dashboard.html
+build-out/
+__pycache__/
+*.pyc
