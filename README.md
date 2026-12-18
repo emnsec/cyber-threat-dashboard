@@ -7,8 +7,6 @@
   </a>
 </p>
 
-<img src="assets/icon-256.png" alt="" width="96" align="right">
-
 # Cyber Threat Dashboard
 
 A Windows dashboard that pulls cybersecurity news, data breaches, actively exploited
