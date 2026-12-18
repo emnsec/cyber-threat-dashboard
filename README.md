@@ -1,3 +1,12 @@
+<p>
+  <a href="https://emnsecurity.com">
+    <picture>
+      <source media="(prefers-color-scheme: dark)" srcset="brands/emnsecurity/logo-on-dark.png">
+      <img src="brands/emnsecurity/logo-on-light.png" alt="EMN Security" width="260">
+    </picture>
+  </a>
+</p>
+
 <img src="assets/icon-256.png" alt="" width="96" align="right">
 
 # Cyber Threat Dashboard
